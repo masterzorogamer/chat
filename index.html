@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+    <title>My Chat</title>
+
+    <style>
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #111;
+            color: white;
+        }
+
+        button {
+            cursor: pointer;
+            padding: 10px;
+            margin: 4px;
+        }
+
+        input {
+            padding: 10px;
+            margin: 4px;
+        }
+
+        #loginScreen {
+            text-align: center;
+            margin-top: 100px;
+        }
+
+        #chatScreen {
+            display: none;
+            height: 100vh;
+        }
+
+        #sidebar {
+            width: 250px;
+            background: #181818;
+            padding: 15px;
+            overflow-y: auto;
+        }
+
+        #chat {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+        }
+
+        .message {
+            margin-bottom: 12px;
+        }
+
+        .username {
+            font-weight: bold;
+        }
+
+        .system {
+            color: #888;
+            font-style: italic;
+        }
+
+        #inputArea {
+            display: flex;
+            padding: 10px;
+            background: #181818;
+        }
+
+        #messageInput {
+            flex: 1;
+        }
+
+        .server {
+            padding: 10px;
+            margin: 5px 0;
+            background: #252525;
+            cursor: pointer;
+            border-radius: 5px;
+        }
+
+        .server:hover {
+            background: #333;
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+
+<!-- ======================================================
+     LOGIN
+====================================================== -->
+
+<div id="loginScreen">
+
+    <h1>💬 My Chat</h1>
+
+    <input
+        id="username"
+        placeholder="Username"
+    >
+
+    <br>
+
+    <input
+        id="password"
+        type="password"
+        placeholder="Password"
+    >
+
+    <br>
+
+    <button onclick="login()">
+        Login
+    </button>
+
+    <button onclick="register()">
+        Create Account
+    </button>
+
+    <p id="loginStatus"></p>
+
+</div>
+
+
+<!-- ======================================================
+     CHAT
+====================================================== -->
+
+<div id="chatScreen">
+
+    <div id="sidebar">
+
+        <h2>💬 My Chat</h2>
+
+        <p id="currentUser"></p>
+
+        <hr>
+
+        <h3>Servers</h3>
+
+        <div id="servers"></div>
+
+        <hr>
+
+        <button onclick="joinServer()">
+            🔑 Join Server
+        </button>
+
+        <button onclick="createServer()">
+            ➕ Create Server
+        </button>
+
+    </div>
+
+
+    <div id="chat">
+
+        <h2 id="serverTitle">
+            Select a server
+        </h2>
+
+        <div id="messages"></div>
+
+        <div id="inputArea">
+
+            <input
+                id="messageInput"
+                placeholder="Type a message..."
+                onkeydown="handleEnter(event)"
+            >
+
+            <button onclick="sendMessage()">
+                Send
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<script>
+
+let currentUser = "";
+let socket = null;
+let currentServer = "";
+
+
+// ======================================================
+// REGISTER
+// ======================================================
+
+async function register() {
+
+    const username =
+        document.getElementById("username").value;
+
+    const password =
+        document.getElementById("password").value;
+
+    const response = await fetch("/register", {
+
+        method: "POST",
+
+        headers: {
+            "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+            username: username,
+            password: password
+        })
+
+    });
+
+    const data = await response.json();
+
+    document.getElementById("loginStatus").innerText =
+        data.message;
+}
+
+
+// ======================================================
+// LOGIN
+// ======================================================
+
+async function login() {
+
+    const username =
+        document.getElementById("username").value;
+
+    const password =
+        document.getElementById("password").value;
+
+    const response = await fetch("/login", {
+
+        method: "POST",
+
+        headers: {
+            "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+            username: username,
+            password: password
+        })
+
+    });
+
+    const data = await response.json();
+
+    if (!data.success) {
+
+        document.getElementById("loginStatus").innerText =
+            data.message;
+
+        return;
+    }
+
+    currentUser = data.username;
+
+    document.getElementById("loginScreen").style.display =
+        "none";
+
+    document.getElementById("chatScreen").style.display =
+        "flex";
+
+    document.getElementById("currentUser").innerText =
+        "Logged in as: " + currentUser;
+
+    loadServers();
+}
+
+
+// ======================================================
+// LOAD SERVERS
+// ======================================================
+
+async function loadServers() {
+
+    const response =
+        await fetch("/servers");
+
+    const data =
+        await response.json();
+
+    const container =
+        document.getElementById("servers");
+
+    container.innerHTML = "";
+
+    data.servers.forEach(server => {
+
+        const div =
+            document.createElement("div");
+
+        div.className = "server";
+
+        div.innerText =
+            server.name + "\n[" +
+            server.id + "]";
+
+        div.onclick = function() {
+
+            connectToServer(server.id, server.name);
+
+        };
+
+        container.appendChild(div);
+
+    });
+}
+
+
+// ======================================================
+// JOIN SERVER
+// ======================================================
+
+async function joinServer() {
+
+    const id =
+        prompt("Enter Server ID:");
+
+    if (!id) return;
+
+    const response =
+        await fetch("/servers");
+
+    const data =
+        await response.json();
+
+    const server =
+        data.servers.find(
+            s => s.id.toUpperCase() === id.toUpperCase()
+        );
+
+    if (!server) {
+
+        alert("Server not found!");
+
+        return;
+    }
+
+    connectToServer(
+        server.id,
+        server.name
+    );
+}
+
+
+// ======================================================
+// CREATE SERVER
+// ======================================================
+
+async function createServer() {
+
+    const name =
+        prompt("Enter server name:");
+
+    if (!name) return;
+
+    const response =
+        await fetch("/create_server", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                name: name,
+                owner: currentUser
+            })
+
+        });
+
+    const data =
+        await response.json();
+
+    if (!data.success) {
+
+        alert(data.message);
+
+        return;
+    }
+
+    alert(
+        "Server created!\n\n" +
+        "Server ID: " +
+        data.server_id
+    );
+
+    loadServers();
+
+}
+
+
+// ======================================================
+// CONNECT
+// ======================================================
+
+async function connectToServer(
+    serverId,
+    serverName
+) {
+
+    currentServer = serverId;
+
+    document.getElementById("serverTitle").innerText =
+        serverName + " [" + serverId + "]";
+
+    document.getElementById("messages").innerHTML =
+        "";
+
+    // Load old messages
+
+    const response =
+        await fetch(
+            "/messages/" +
+            encodeURIComponent(serverId)
+        );
+
+    const data =
+        await response.json();
+
+    data.messages.forEach(msg => {
+
+        addMessage(
+            msg.username,
+            msg.message,
+            false
+        );
+
+    });
+
+
+    // Close previous socket
+
+    if (socket) {
+
+        socket.close();
+
+    }
+
+
+    // Connect WebSocket
+
+    const protocol =
+        location.protocol === "https:"
+            ? "wss:"
+            : "ws:";
+
+    socket =
+        new WebSocket(
+            protocol +
+            "//" +
+            location.host +
+            "/ws/" +
+            encodeURIComponent(serverId) +
+            "/" +
+            encodeURIComponent(currentUser)
+        );
+
+
+    socket.onopen = function() {
+
+        console.log(
+            "Connected to " +
+            serverId
+        );
+
+    };
+
+
+    socket.onmessage = function(event) {
+
+        const data =
+            JSON.parse(event.data);
+
+        if (data.type === "message") {
+
+            addMessage(
+                data.username,
+                data.message,
+                true
+            );
+
+        }
+
+        else if (data.type === "system") {
+
+            addSystemMessage(
+                data.message
+            );
+
+        }
+
+        else if (data.type === "error") {
+
+            alert(data.message);
+
+        }
+
+    };
+
+
+    socket.onclose = function() {
+
+        console.log(
+            "Disconnected."
+        );
+
+    };
+
+}
+
+
+// ======================================================
+// SEND MESSAGE
+// ======================================================
+
+function sendMessage() {
+
+    const input =
+        document.getElementById("messageInput");
+
+    const message =
+        input.value.trim();
+
+    if (!message) return;
+
+    if (!socket ||
+        socket.readyState !== WebSocket.OPEN) {
+
+        alert(
+            "You aren't connected to a server."
+        );
+
+        return;
+    }
+
+    socket.send(
+        JSON.stringify({
+            type: "message",
+            message: message
+        })
+    );
+
+    input.value = "";
+
+}
+
+
+// ======================================================
+// ENTER KEY
+// ======================================================
+
+function handleEnter(event) {
+
+    if (event.key === "Enter") {
+
+        sendMessage();
+
+    }
+
+}
+
+
+// ======================================================
+// DISPLAY MESSAGE
+// ======================================================
+
+function addMessage(
+    username,
+    message,
+    scroll
+) {
+
+    const container =
+        document.getElementById("messages");
+
+    const div =
+        document.createElement("div");
+
+    div.className =
+        "message";
+
+    const name =
+        document.createElement("span");
+
+    name.className =
+        "username";
+
+    name.innerText =
+        username + ": ";
+
+    const text =
+        document.createElement("span");
+
+    text.innerText =
+        message;
+
+    div.appendChild(name);
+    div.appendChild(text);
+
+    container.appendChild(div);
+
+    if (scroll) {
+
+        container.scrollTop =
+            container.scrollHeight;
+
+    }
+
+}
+
+
+// ======================================================
+// SYSTEM MESSAGE
+// ======================================================
+
+function addSystemMessage(message) {
+
+    const container =
+        document.getElementById("messages");
+
+    const div =
+        document.createElement("div");
+
+    div.className =
+        "message system";
+
+    div.innerText =
+        message;
+
+    container.appendChild(div);
+
+    container.scrollTop =
+        container.scrollHeight;
+
+}
+
+</script>
+
+</body>
+
+</html>
