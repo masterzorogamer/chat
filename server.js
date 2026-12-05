@@ -5,15 +5,12 @@ const { exec } = require('child_process');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 
-// Initialize Express app and read Render/hosting port
 const app = express();
 const PORT = process.env.PORT || 3000;
 const ALLOW_SHELL_EXEC = process.env.ENABLE_HOST_SHELL === 'true';
 
-// Serve static frontend files (including index.html) from current directory
 app.use(express.static(path.join(__dirname)));
 
-// Health check endpoint for Render monitoring
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
@@ -23,15 +20,11 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Serve MZ5000 OS client for unmatched non-socket routes
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-// Create HTTP server so Express and WebSockets share the same port
 const server = http.createServer(app);
-
-// Attach WebSocket bridge at /mz-terminal for MZ Terminal
 const wss = new WebSocketServer({ server, path: '/mz-terminal' });
 
 wss.on('connection', (ws) => {
