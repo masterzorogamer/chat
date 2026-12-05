@@ -1,41 +1,62 @@
 import os
 import json
 import platform
-import subprocess
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+app = FastAPI(title="MZ Chat Server")
 
 
-class ChatServerHandler(SimpleHTTPRequestHandler):
-    def do_GET(self):
-        parsed = urlparse(self.path)
-        if parsed.path == "/health":
-            payload = json.dumps({
-                "status": "ok",
-                "runtime": f"Python {platform.python_version()}",
-                "hostname": platform.node(),
-            }).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-            return
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: list[WebSocket] = []
 
-        if parsed.path == "/":
-            self.path = "/index.html"
-        return super().do_GET()
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
 
-    def log_message(self, format, *args):
-        print(f"[ChatServer] {self.address_string()} - {format % args}", flush=True)
+    def disconnect(self, websocket: WebSocket):
+        if websocket in self.active_connections:
+            self.active_connections.remove(websocket)
+
+    async def broadcast(self, message: str):
+        for connection in list(self.active_connections):
+            try:
+                await connection.send_text(message)
+            except Exception:
+                self.disconnect(connection)
 
 
-def main():
-    port = int(os.environ.get("PORT", "10000"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), ChatServerHandler)
-    print(f"Python 3 Chat Server running on port {port}", flush=True)
-    server.serve_forever()
+manager = ConnectionManager()
 
 
-if __name__ == "__main__":
-    main()
+@app.get("/health")
+async def health():
+    return JSONResponse({
+        "status": "ok",
+        "runtime": f"Python {platform.python_version()}",
+        "hostname": platform.node(),
+    })
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            await manager.broadcast(data)
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+
+
+@app.get("/")
+async def serve_index():
+    if os.path.exists("index.html"):
+        return FileResponse("index.html")
+    return JSONResponse({"status": "Chat server running", "endpoints": ["/health", "/ws"]})
+
+
+if os.path.isdir("static"):
+    app.mount("/static", StaticFiles(directory="static"), name="static")
